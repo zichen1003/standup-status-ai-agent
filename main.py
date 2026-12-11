@@ -28,15 +28,35 @@ def _validate(text: str) -> None:
         raise ValueError("line must not be only whitespace")
 
 
+def _write_atomic(path: str, text: str) -> None:
+    """Write text to path atomically: temp file, fsync, chmod, rename.
+
+    A reader never sees a half-written entry.txt, and a crash mid-write
+    leaves the previous complete file in place.
+    """
+    tmp_path = path + ".tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def main() -> None:
     _validate(LINE)
 
     out_dir = "/output"
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(LINE)
-    os.chmod(path, 0o644)
+    _write_atomic(path, LINE)
 
     # Verify what landed on disk is exactly the line, byte for byte.
     with open(path, "r", encoding="utf-8", newline="") as f:
